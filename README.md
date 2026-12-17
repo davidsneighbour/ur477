@@ -59,7 +59,7 @@ To see the CLI options: `npm run generate -- --help`.
 
 - `width` and `height`: even pixel dimensions, 2–8192; default 1920×1080.
 - `fps`: integer frames per second, 1–120; default 30.
-- `duration`: seconds per clip, 0.1–3600; default 5. Actual output duration is rounded to a whole frame.
+- `duration`: seconds per clip, 0.1–3600; default 5. Actual output duration is rounded to a whole frame, with a minimum of two frames to include both endpoint colours.
 - `easing`: `linear` or `ease-in-out`; default linear. Easing applies per transition segment.
 - `from`/`to`: two hexadecimal RGB colours, or use `colours` with two or more colour stops.
 - `name`: unique filename stem using letters, digits, underscores and hyphens.
