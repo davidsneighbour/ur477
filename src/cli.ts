@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 import { spawnSync } from "node:child_process";
-import { mkdirSync, readFileSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync } from "node:fs";
 import { resolve, join } from "node:path";
 import { renderFrames, validateConfig } from "./core.ts";
 
@@ -63,15 +63,22 @@ function main(): void {
       "-movflags", "+faststart", target,
     ];
     console.log("Rendering " + clip.name + " (" + clip.duration + "s, " + settings.width + "x" + settings.height + ")");
-    const result = spawnSync("ffmpeg", command, {
-      input: frames,
-      encoding: "utf8",
-      maxBuffer: 8 * 1024 * 1024,
-    });
-    if (result.error || result.status !== 0) {
-      rmSync(target, { force: true });
-      const reason = result.error?.message ?? result.stderr?.trim() ?? "unknown error";
-      throw new Error("FFmpeg failed for " + clip.name + ": " + reason + " (exit " + result.status + ")", { cause: result.error });
+    const temporaryDirectory = mkdtempSync(join(directory, ".ur477-"));
+    const temporaryTarget = join(temporaryDirectory, clip.name + ".mp4");
+    command[command.length - 1] = temporaryTarget;
+    try {
+      const result = spawnSync("ffmpeg", command, {
+        input: frames,
+        encoding: "utf8",
+        maxBuffer: 8 * 1024 * 1024,
+      });
+      if (result.error || result.status !== 0) {
+        const reason = result.error?.message ?? result.stderr?.trim() ?? "unknown error";
+        throw new Error("FFmpeg failed for " + clip.name + ": " + reason + " (exit " + result.status + ")", { cause: result.error });
+      }
+      renameSync(temporaryTarget, target);
+    } finally {
+      rmSync(temporaryDirectory, { recursive: true, force: true });
     }
     console.log("Created " + target);
   }
