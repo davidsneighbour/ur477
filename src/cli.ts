@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 import { spawnSync } from "node:child_process";
+import type { SpawnSyncReturns } from "node:child_process";
 import { mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync } from "node:fs";
 import { resolve, join } from "node:path";
 import { renderFrames, validateConfig } from "./core.ts";
@@ -36,6 +37,31 @@ function args(argv: string[]): { config: string; output: string; help: boolean }
   return { config, output, help };
 }
 
+function ffmpegFailure(context: string, result: SpawnSyncReturns<string>): Error {
+  const code = (result.error as NodeJS.ErrnoException | undefined)?.code;
+  if (code === "ENOENT") {
+    return new Error('FFmpeg was not found on PATH. Install FFmpeg, or add its executable directory to PATH.\nOn Ubuntu/Debian, run: sudo apt install ffmpeg\nThen retry: npm run generate', { cause: result.error });
+  }
+  if (code === "EACCES") {
+    return new Error("FFmpeg cannot be executed. Check the executable permissions of ffmpeg on PATH.", { cause: result.error });
+  }
+  const status = result.signal ? "signal " + result.signal : result.status === null ? "could not start or complete" : "exit " + result.status;
+  const details = [result.error?.message, result.stderr?.trim()].filter(Boolean).join("\n");
+  return new Error("FFmpeg failed while " + context + " (" + status + ").\n" + (details || "FFmpeg returned no diagnostic output."), { cause: result.error });
+}
+
+function checkFFmpeg(): void {
+  const result = spawnSync("ffmpeg", ["-hide_banner", "-encoders"], {
+    encoding: "utf8",
+    timeout: 10_000,
+    maxBuffer: 8 * 1024 * 1024,
+  });
+  if (result.error || result.status !== 0) throw ffmpegFailure("checking available encoders", result);
+  if (!/^\s*V\S*\s+libx264\s/m.test(result.stdout)) {
+    throw new Error("FFmpeg is available, but the required libx264 H.264 encoder is missing. Install an FFmpeg build with libx264 support.\nCheck available encoders with: ffmpeg -hide_banner -encoders");
+  }
+}
+
 function main(): void {
   const options = args(process.argv.slice(2));
   if (options.help) { console.log(usage()); return; }
@@ -47,6 +73,7 @@ function main(): void {
     throw new Error("cannot read configuration " + configFile + ": " + String(error), { cause: error });
   }
   const settings = validateConfig(json);
+  checkFFmpeg();
   const directory = resolve(options.output);
   mkdirSync(directory, { recursive: true });
   for (const clip of settings.clips) {
@@ -73,8 +100,7 @@ function main(): void {
         maxBuffer: 8 * 1024 * 1024,
       });
       if (result.error || result.status !== 0) {
-        const reason = result.error?.message ?? result.stderr?.trim() ?? "unknown error";
-        throw new Error("FFmpeg failed for " + clip.name + ": " + reason + " (exit " + result.status + ")", { cause: result.error });
+        throw ffmpegFailure('rendering "' + clip.name + '" to ' + target, result);
       }
       renameSync(temporaryTarget, target);
     } finally {
